@@ -508,5 +508,34 @@ draw(0);
 scenes=parse();
 draw(0);
 
+// Multilingual voice controls
+const voiceBox = document.createElement('div');
+voiceBox.style.padding = '12px';
+
+voiceBox.innerHTML = `
+<h3>Automatic Story Voice</h3>
+<select id="voiceLanguage">
+<option value="pa-IN">Punjabi</option>
+<option value="hi-IN">Hindi</option>
+<option value="en-US">English</option>
+</select>
+<button id="voiceTest">Test Voice</button>
+`;
+
+document.querySelector('main').appendChild(voiceBox);
+
+document.getElementById('voiceTest').onclick = () => {
+  const text = $('story').value;
+  const lang = $('voiceLanguage').value;
+  speechSynthesis.cancel();
+
+  const voice = new SpeechSynthesisUtterance(text);
+  voice.lang = lang;
+  voice.rate = 0.9;
+
+  speechSynthesis.speak(voice);
+};
+
+
 </script>
 </html>
