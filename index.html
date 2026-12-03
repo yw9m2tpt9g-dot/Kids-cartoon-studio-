@@ -1,252 +1,512 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kids Cartoon Studio</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kids Cartoon Studio 2</title>
 <style>
-body{background:#10182b;color:white;font-family:Arial;margin:0}
-main{max-width:900px;margin:auto;padding:20px}
-h1{color:#ffdc69;text-align:center}
-label{display:block;margin-top:15px}
-select,textarea{box-sizing:border-box;width:100%;padding:12px;border-radius:10px;font-size:16px;margin-top:6px}
-textarea{height:120px}
-button{background:#ffcf45;padding:14px;border:0;border-radius:10px;font-weight:bold;margin:5px}
-canvas{width:100%;border-radius:15px;margin-top:20px}
-a{color:white}
+*{box-sizing:border-box}
+body{margin:0;background:#10182b;color:#fff;font:16px system-ui}
+main{max-width:960px;margin:auto;padding:20px}
+h1{color:#ffda65}
+textarea,select,button,input{font:inherit;padding:12px;border-radius:10px;border:0}
+textarea{width:100%;height:150px}
+button{background:#ffda65;color:#172033;font-weight:bold;margin:5px;cursor:pointer}
+canvas{width:100%;border-radius:16px;background:#fff}
+label{display:inline-block;margin:8px}
+a{color:#ffda65}
+small{color:#cbd5e1}
 </style>
-</head>
-<body>
+
 <main>
-<h1>Kids Cartoon Studio</h1>
+<h1>Kids Cartoon Studio 2</h1>
+<p>Free animated story maker • No API required</p>
 
-<label>Character</label>
-<select id="character">
-<option>Boy</option>
-<option>Girl</option>
-<option>Bunny</option>
-<option>Bear</option>
-<option>Cat</option>
-<option>Dog</option>
+<p>Write one scene per line. Use English action words and character names. Optional: start a line with Boy:, Girl:, Dog:, Cat:, Bunny:, or Bear:.</p>
+
+<textarea id="story">Boy: In the park, I love apples!
+Dog: I run through the forest.
+Girl: At home, I eat a banana.
+Bunny: At school, we dance and play!
+Bear: Eat fruit and grow strong!</textarea>
+
+<label>Length
+<select id="length">
+<option value="30">30 seconds</option>
+<option value="60">1 minute</option>
+<option value="180">3 minutes</option>
+<option value="300">5 minutes</option>
 </select>
+</label>
 
-<label>Location</label>
-<select id="location">
-<option>Park</option>
-<option>Home</option>
-<option>School</option>
-<option>Forest</option>
+<label>Quality
+<select id="quality">
+<option value="1280">720p</option>
+<option value="1920">1080p</option>
+<option value="3840">4K (experimental)</option>
 </select>
+</label>
 
-<label>Story / Narration</label>
-<textarea id="story">Hello kids! Eating fruits every day helps us grow healthy and strong!</textarea>
+<label>
+<input type="checkbox" id="music" checked>
+Original music
+</label>
 
-<label>Video Length</label>
-<select id="duration">
-<option value="15">15 Seconds</option>
-<option value="30">30 Seconds</option>
-<option value="60">1 Minute</option>
-<option value="180">3 Minutes</option>
-<option value="300">5 Minutes</option>
-</select>
+<label>Optional narration audio
+<input id="audio" type="file" accept="audio/*">
+</label>
 
 <canvas id="screen" width="1280" height="720"></canvas>
 
-<button onclick="play()">Preview</button>
-<button onclick="stop()">Stop</button>
-<button onclick="recordVideo()">Generate & Save Video</button>
+<button id="preview">Preview</button>
+<button id="save">Generate & Save</button>
+<button id="stop">Stop</button>
 
-<p id="status">Ready!</p>
+<p id="status" role="status">Ready</p>
+
+<small>
+Preview uses device voices. Export includes original music and optional uploaded narration, not device speech. Keep the page open during recording.
+</small>
 </main>
 
 <script>
 const $=id=>document.getElementById(id);
-const canvas=$('screen');
-const ctx=canvas.getContext('2d');
+const c=$('screen');
+const g=c.getContext('2d');
 
-const characters={
-Boy:'👦',
-Girl:'👧',
-Bunny:'🐰',
-Bear:'🐻',
-Cat:'🐱',
-Dog:'🐶'
+let scenes=[],duration=30,start=0,raf=0;
+let active=false,rec=null,ac=null,dest=null;
+let tracks=null,last=-1,mode='',source=null;
+let musicTimer=null,run=0;
+
+const chars={
+boy:'👦',
+girl:'👧',
+dog:'🐶',
+cat:'🐱',
+bunny:'🐰',
+bear:'🐻'
 };
 
-let running=false;
-let start=0;
-let timer,frame,recorder,stream;
-let recording=false;
+function parse(){
+return $('story').value
+.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)
+.map(s=>s.trim())
+.filter(Boolean)
+.map(s=>{
+let k=s.toLowerCase();
 
-function circle(x,y,r,color){
-ctx.fillStyle=color;
-ctx.beginPath();
-ctx.arc(x,y,r,0,Math.PI*2);
-ctx.fill();
+return {
+text:s.replace(/^(boy|girl|dog|cat|bunny|bear):\s*/i,''),
+who:Object.keys(chars).find(x=>
+new RegExp('\\b'+x+'\\b').test(k))||'boy',
+
+place:['forest','school','home','park','beach','farm']
+.find(x=>k.includes(x))||'park',
+
+action:/run|ran|chase|ਭੱਜ/.test(k)?'run':
+/eat|ate|fruit|apple|banana/.test(k)?'eat':
+/dance|jump|play/.test(k)?'jump':
+/walk/.test(k)?'walk':'talk'
+};
+});
 }
 
-function draw(t=0){
-const place=$('location').value;
-const indoor=place==='Home'||place==='School';
+function rect(x,y,w,h,col){
+g.fillStyle=col;
+g.fillRect(x,y,w,h);
+}
 
-ctx.fillStyle=indoor?'#ffe5b9':'#91ddff';
-ctx.fillRect(0,0,1280,720);
+function dot(x,y,r,col){
+g.fillStyle=col;
+g.beginPath();
+g.arc(x,y,r,0,Math.PI*2);
+g.fill();
+}
 
-ctx.fillStyle=indoor?'#bd956e':'#75cb62';
-ctx.fillRect(0,500,1280,220);
+function txt(s,x,y,size,col='#fff'){
+g.font=`${size}px system-ui`;
+g.fillStyle=col;
+g.textAlign='center';
+g.fillText(s,x,y);
+}
+
+function draw(t){
+
+let i=Math.min(
+scenes.length-1,
+Math.floor(t/duration*scenes.length)
+);
+
+let s=scenes[Math.max(0,i)];
+if(!s)return;
+
+g.setTransform(
+c.width/1280,0,0,c.height/720,0,0
+);
+
+let indoor=['home','school'].includes(s.place);
+
+let sky=g.createLinearGradient(0,0,0,520);
+
+sky.addColorStop(0,indoor?'#fff0d2':'#70c9ff');
+sky.addColorStop(1,indoor?'#ffd9b5':'#d8f8ff');
+
+rect(0,0,1280,720,sky);
+
+rect(
+0,510,1280,210,
+indoor?'#bd9275':
+s.place==='beach'?'#f4d38a':'#69bd70'
+);
 
 if(indoor){
-ctx.fillStyle='white';
-ctx.fillRect(80,90,300,230);
-ctx.fillStyle='#91ddff';
-ctx.fillRect(95,105,270,200);
-ctx.fillStyle='#956d4a';
-ctx.fillRect(950,160,220,340);
+
+rect(80,80,300,230,'#fff');
+rect(95,95,270,200,'#8edbff');
+rect(950,140,230,370,'#986747');
+
+if(s.place==='school'){
+rect(440,80,400,190,'#28644e');
+txt('A B C',640,200,64);
+}
+
 }else{
-circle(1100,110,65,'#ffe24d');
 
-for(let i=0;i<4;i++){
-let x=120+i*330;
-ctx.fillStyle='#85532f';
-ctx.fillRect(x,290,35,230);
-circle(x+17,260,100,'#299b51');
+dot(1120,100,55,'#ffdf55');
+
+for(let j=0;j<(s.place==='forest'?7:3);j++){
+
+let x=90+j*(s.place==='forest'?180:420);
+
+rect(x,290,32,230,'#875332');
+dot(x+16,270,85,'#32995c');
+dot(x-25,230,55,'#49b96b');
+
 }
+
+if(s.place==='beach')
+rect(0,380,1280,130,'#44b8dc');
+
+if(s.place==='farm')
+txt('🏠',1000,460,150);
+
 }
 
-ctx.textAlign='center';
-ctx.font='180px Arial';
+let speed=s.action==='run'?2.8:
+s.action==='walk'?0.9:0;
 
-ctx.fillText(
-characters[$('character').value],
-640+Math.sin(t)*200,
-420+Math.sin(t*4)*18
+let x=speed?640+Math.sin(t*speed)*410:640;
+
+let y=475-(
+s.action==='jump'?
+Math.abs(Math.sin(t*5))*110:
+Math.abs(Math.sin(t*(speed?10:3)))*15
 );
 
-ctx.font='85px Arial';
-ctx.fillText('🍎 🍌 🍊',640,535);
+g.save();
+g.translate(x,y);
+g.scale(speed&&Math.cos(t*speed)<0?-1:1,1);
+txt(chars[s.who],0,0,190);
+g.restore();
 
-ctx.fillStyle='rgba(0,0,0,.75)';
-ctx.fillRect(30,580,1220,115);
+if(s.action==='eat'){
+txt('🍎',x+95,y-45+Math.sin(t*5)*20,65);
+}
 
-ctx.fillStyle='white';
-ctx.font='32px Arial';
+txt('🍎 🍌 🍊',640,550,65);
 
-const words=$('story').value.trim().split(/\s+/);
-const offset=(Math.floor(t/4)*9)%words.length;
+rect(24,580,1232,116,'#172033');
 
-ctx.fillText(
-words.slice(offset,offset+9).join(' '),
-640,645,1160
+let words=s.text.split(/\s+/);
+let lines=[''];
+
+for(let w of words){
+
+let n=lines.length-1;
+
+if((lines[n]+' '+w).length>65)
+lines.push(w);
+else
+lines[n]+=(lines[n]?' ':'')+w;
+
+}
+
+let page=Math.floor(t/4)%
+Math.max(1,Math.ceil(lines.length/2));
+
+lines.slice(page*2,page*2+2)
+.forEach((l,j)=>txt(l,640,625+j*37,30));
+
+txt(
+`${i+1}/${scenes.length} • ${s.place}`,
+640,45,26,'#17364a'
 );
+
+return i;
 }
 
-function animate(now){
-if(!running)return;
-draw((now-start)/1000);
-frame=requestAnimationFrame(animate);
+function speak(s){
+
+if(!window.speechSynthesis)return;
+
+speechSynthesis.cancel();
+
+let u=new SpeechSynthesisUtterance(s.text);
+
+u.lang='en-US';
+
+let n=Object.keys(chars).indexOf(s.who);
+
+let voices=speechSynthesis.getVoices()
+.filter(v=>v.lang.startsWith('en'));
+
+if(voices.length)
+u.voice=voices[n%voices.length];
+
+u.pitch=[1.15,1.5,.8,1.7,1.35,.65][n];
+
+u.rate=.9;
+
+speechSynthesis.speak(u);
 }
 
-function begin(){
-running=true;
-start=performance.now();
-frame=requestAnimationFrame(animate);
-timer=setTimeout(stop,Number($('duration').value)*1000);
-}
+function note(){
 
-function play(){
-if(recording)return;
-stop();
-begin();
+if(!ac||!$('music').checked)return;
 
-if('speechSynthesis' in window){
-const voice=new SpeechSynthesisUtterance($('story').value);
-voice.lang='en-US';
-voice.rate=0.9;
-speechSynthesis.speak(voice);
-}
+let t=ac.currentTime;
 
-$('status').textContent='Playing preview';
+[261.63,329.63,392,440,392,329.63,293.66,349.23]
+.forEach((f,i)=>{
+
+let o=ac.createOscillator();
+let v=ac.createGain();
+let a=t+i*.36;
+
+o.type='sine';
+o.frequency.value=f;
+
+v.gain.setValueAtTime(0,a);
+v.gain.linearRampToValueAtTime(.035,a+.025);
+v.gain.exponentialRampToValueAtTime(.001,a+.32);
+
+o.connect(v);
+v.connect(dest);
+v.connect(ac.destination);
+
+o.start(a);
+o.stop(a+.34);
+
+});
 }
 
 function stop(){
-clearTimeout(timer);
-cancelAnimationFrame(frame);
-running=false;
 
-if('speechSynthesis' in window){
-speechSynthesis.cancel();
+run++;
+active=false;
+
+cancelAnimationFrame(raf);
+clearInterval(musicTimer);
+
+window.speechSynthesis?.cancel();
+
+if(source){
+try{source.stop()}catch{}
+source=null;
 }
 
-if(recorder&&recorder.state==='recording'){
-recorder.stop();
-}else if(!recording){
+if(rec&&rec.state!=='inactive'){
+
+rec.stop();
+
+}else{
+
+ac?.close().catch(()=>{});
+ac=null;
+
 $('status').textContent='Stopped';
+
 }
 }
 
-function recordVideo(){
-if(recording)return;
-stop();
+async function begin(kind){
 
-if(!canvas.captureStream||!window.MediaRecorder){
-$('status').textContent='Video export not supported in this browser.';
+if(active||rec)return;
+
+let token=++run;
+
+scenes=parse();
+
+if(!scenes.length){
+$('status').textContent='Enter a story first';
 return;
 }
 
+duration=+$('length').value;
+
+c.width=+$('quality').value;
+c.height=c.width*9/16;
+
+mode=kind;
+last=-1;
+
 try{
-stream=canvas.captureStream(30);
 
-const types=['video/mp4','video/webm'];
-const mime=types.find(t=>MediaRecorder.isTypeSupported(t));
+ac=new (
+window.AudioContext||
+window.webkitAudioContext
+)();
 
-recorder=mime?
-new MediaRecorder(stream,{mimeType:mime}):
-new MediaRecorder(stream);
+await ac.resume();
 
-const chunks=[];
+dest=ac.createMediaStreamDestination();
 
-recorder.ondataavailable=e=>{
+let file=$('audio').files[0];
+
+let buffer=file?
+await ac.decodeAudioData(await file.arrayBuffer()):
+null;
+
+if(token!==run)return;
+
+if(kind==='record'){
+
+if(!c.captureStream||!window.MediaRecorder)
+throw Error('Recording unsupported in this browser');
+
+let video=c.captureStream(30);
+
+tracks=new MediaStream([
+...video.getVideoTracks(),
+...dest.stream.getAudioTracks()
+]);
+
+let mime=[
+'video/mp4',
+'video/webm;codecs=vp8,opus',
+'video/webm'
+].find(x=>MediaRecorder.isTypeSupported(x));
+
+rec=new MediaRecorder(
+tracks,
+mime?{mimeType:mime}:{}
+);
+
+let chunks=[];
+
+rec.ondataavailable=e=>{
 if(e.data.size)chunks.push(e.data);
 };
 
-recorder.onstop=()=>{
-const type=recorder.mimeType||chunks[0]?.type||'video/webm';
+rec.onstop=()=>{
 
-const blob=new Blob(chunks,{type});
-const a=document.createElement('a');
+let type=rec.mimeType||
+chunks[0]?.type||
+'video/webm';
+
+let blob=new Blob(chunks,{type});
+
+let a=document.createElement('a');
 
 a.href=URL.createObjectURL(blob);
-a.download='kids-cartoon.'+(type.includes('mp4')?'mp4':'webm');
-a.textContent='Download Video';
 
-$('status').textContent='Video ready without narration audio. ';
-$('status').appendChild(a);
+a.download='kids-cartoon.'+
+(type.includes('mp4')?'mp4':'webm');
 
-stream.getTracks().forEach(t=>t.stop());
-recording=false;
+a.textContent='Download video';
+
+$('status').textContent='Video ready. ';
+$('status').append(a);
+
+tracks.getTracks().forEach(t=>t.stop());
+
+rec=null;
+
+ac?.close().catch(()=>{});
+ac=null;
+
 };
 
-draw();
-recorder.start();
-recording=true;
-begin();
+rec.start(1000);
 
-$('status').textContent='Recording video. Keep page open.';
+}
+
+if(buffer){
+
+source=ac.createBufferSource();
+source.buffer=buffer;
+
+source.connect(dest);
+source.connect(ac.destination);
+
+source.start();
+
+}
+
+note();
+
+musicTimer=setInterval(note,2880);
+
+active=true;
+start=performance.now();
+
+function tick(now){
+
+if(!active)return;
+
+let t=(now-start)/1000;
+
+if(t>=duration){
+stop();
+return;
+}
+
+let i=draw(t);
+
+if(i!==last){
+
+last=i;
+
+if(kind==='preview'&&!buffer)
+speak(scenes[i]);
+
+}
+
+$('status').textContent=
+`${kind==='record'?'Recording':'Preview'} ${Math.floor(t)} / ${duration} seconds`;
+
+raf=requestAnimationFrame(tick);
+
+}
+
+raf=requestAnimationFrame(tick);
 
 }catch(e){
-if(stream){
-stream.getTracks().forEach(t=>t.stop());
-}
-recording=false;
-$('status').textContent='Export failed: '+e.message;
+
+stop();
+
+$('status').textContent=e.message;
+
 }
 }
 
-$('character').onchange=()=>draw();
-$('location').onchange=()=>draw();
-$('story').oninput=()=>draw();
+$('preview').onclick=()=>begin('preview');
 
-draw();
+$('save').onclick=()=>begin('record');
+
+$('stop').onclick=stop;
+
+$('story').oninput=()=>{
+
+if(!active){
+scenes=parse();
+draw(0);
+}
+
+};
+
+scenes=parse();
+draw(0);
+
 </script>
-</body>
 </html>
