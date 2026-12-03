@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Automatic Voice Test</title>
+<script src="https://cdn.jsdelivr.net/npm/sam-js/dist/samjs.min.js"></script>
+<style>
+body{
+background:#10182b;
+color:white;
+font-family:Arial;
+padding:20px;
+text-align:center;
+}
+textarea{
+width:95%;
+height:120px;
+font-size:18px;
+}
+button,select{
+padding:14px;
+margin:10px;
+border:0;
+border-radius:10px;
+font-size:18px;
+}
+button{background:#ffda65}
+canvas{width:100%;max-width:720px}
+a{color:yellow}
+</style>
+</head>
+<body>
+
+<h1>Automatic Voice Test</h1>
+
+<textarea id="story">Hello kids! Apples, bananas and oranges are delicious. Eat fresh fruits every day and grow healthy and strong!</textarea>
+
+<select id="voice">
+<option value="boy">Boy</option>
+<option value="girl">Girl</option>
+<option value="dog">Dog</option>
+<option value="bear">Bear</option>
+</select>
+
+<button onclick="generate()">
+Generate 30 Seconds Video
+</button>
+
+<canvas id="screen" width="1280" height="720"></canvas>
+
+<p id="status">Ready</p>
+
+<script>
+async function generate(){
+
+const status=document.getElementById('status');
+const button=document.querySelector('button');
+button.disabled=true;
+
+try{
+
+const canvas=document.getElementById('screen');
+const g=canvas.getContext('2d');
+
+const text=document.getElementById('story').value.trim();
+
+if(!text)throw Error('Enter your story');
+
+const voice=document.getElementById('voice').value;
+
+const settings={
+boy:{pitch:55,speed:72},
+girl:{pitch:38,speed:72},
+dog:{pitch:75,speed:75},
+bear:{pitch:95,speed:85}
+};
+
+const emoji={
+boy:'👦',
+girl:'👧',
+dog:'🐶',
+bear:'🐻'
+};
+
+const ac=new AudioContext();
+await ac.resume();
+
+status.textContent='Creating automatic voice...';
+
+if(typeof SamJs==='undefined')
+throw Error('Voice library could not load');
+
+const sam=new SamJs(settings[voice]);
+const samples=sam.buf32(text);
+
+if(!samples||!samples.length)
+throw Error('Voice generation failed');
+
+const buffer=ac.createBuffer(1,samples.length,22050);
+buffer.getChannelData(0).set(samples);
+
+const source=ac.createBufferSource();
+source.buffer=buffer;
+
+const destination=ac.createMediaStreamDestination();
+
+source.connect(destination);
+source.connect(ac.destination);
+
+const stream=new MediaStream([
+...canvas.captureStream(30).getVideoTracks(),
+...destination.stream.getAudioTracks()
+]);
+
+const mime=['video/mp4','video/webm']
+.find(x=>MediaRecorder.isTypeSupported(x));
+
+const recorder=new MediaRecorder(
+stream,mime?{mimeType:mime}:{}
+);
+
+const chunks=[];
+
+recorder.ondataavailable=e=>{
+if(e.data.size)chunks.push(e.data);
+};
+
+recorder.onstop=()=>{
+
+const type=recorder.mimeType||'video/webm';
+const blob=new Blob(chunks,{type});
+
+const link=document.createElement('a');
+
+link.href=URL.createObjectURL(blob);
+
+link.download='voice-test.'+
+(type.includes('mp4')?'mp4':'webm');
+
+link.textContent='Download Video With Voice';
+
+status.textContent='';
+status.appendChild(link);
+
+stream.getTracks().forEach(t=>t.stop());
+ac.close();
+button.disabled=false;
+
+};
+
+const start=performance.now();
+
+function draw(){
+
+const t=(performance.now()-start)/1000;
+
+g.fillStyle='#83d5ff';
+g.fillRect(0,0,1280,720);
+
+g.fillStyle='#60bd68';
+g.fillRect(0,500,1280,220);
+
+g.font='180px Arial';
+g.textAlign='center';
+
+g.fillText(
+emoji[voice],
+640,
+460+Math.sin(t*6)*15
+);
+
+g.font='90px Arial';
+g.fillText('🍎 🍌 🍊',640,580);
+
+g.fillStyle='white';
+g.font='45px Arial';
+g.fillText('Eat Fruits Every Day!',640,100);
+
+status.textContent=
+'Recording: '+Math.min(30,Math.floor(t))+' / 30 seconds';
+
+if(t<30){
+requestAnimationFrame(draw);
+}else{
+recorder.stop();
+}
+}
+
+recorder.start();
+source.start();
+draw();
+
+}catch(error){
+
+status.textContent=error.message;
+button.disabled=false;
+
+}
+}
+</script>
+
+</body>
+</html>
