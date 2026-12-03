@@ -12,4 +12,241 @@ label{display:block;margin-top:15px}
 select,textarea{box-sizing:border-box;width:100%;padding:12px;border-radius:10px;font-size:16px;margin-top:6px}
 textarea{height:120px}
 button{background:#ffcf45;padding:14px;border:0;border-radius:10px;font-weight:bold;margin:5px}
-canvas{width:100%;border-radi
+canvas{width:100%;border-radius:15px;margin-top:20px}
+a{color:white}
+</style>
+</head>
+<body>
+<main>
+<h1>Kids Cartoon Studio</h1>
+
+<label>Character</label>
+<select id="character">
+<option>Boy</option>
+<option>Girl</option>
+<option>Bunny</option>
+<option>Bear</option>
+<option>Cat</option>
+<option>Dog</option>
+</select>
+
+<label>Location</label>
+<select id="location">
+<option>Park</option>
+<option>Home</option>
+<option>School</option>
+<option>Forest</option>
+</select>
+
+<label>Story / Narration</label>
+<textarea id="story">Hello kids! Eating fruits every day helps us grow healthy and strong!</textarea>
+
+<label>Video Length</label>
+<select id="duration">
+<option value="15">15 Seconds</option>
+<option value="30">30 Seconds</option>
+<option value="60">1 Minute</option>
+<option value="180">3 Minutes</option>
+<option value="300">5 Minutes</option>
+</select>
+
+<canvas id="screen" width="1280" height="720"></canvas>
+
+<button onclick="play()">Preview</button>
+<button onclick="stop()">Stop</button>
+<button onclick="recordVideo()">Generate & Save Video</button>
+
+<p id="status">Ready!</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('screen');
+const ctx=canvas.getContext('2d');
+
+const characters={
+Boy:'👦',
+Girl:'👧',
+Bunny:'🐰',
+Bear:'🐻',
+Cat:'🐱',
+Dog:'🐶'
+};
+
+let running=false;
+let start=0;
+let timer,frame,recorder,stream;
+let recording=false;
+
+function circle(x,y,r,color){
+ctx.fillStyle=color;
+ctx.beginPath();
+ctx.arc(x,y,r,0,Math.PI*2);
+ctx.fill();
+}
+
+function draw(t=0){
+const place=$('location').value;
+const indoor=place==='Home'||place==='School';
+
+ctx.fillStyle=indoor?'#ffe5b9':'#91ddff';
+ctx.fillRect(0,0,1280,720);
+
+ctx.fillStyle=indoor?'#bd956e':'#75cb62';
+ctx.fillRect(0,500,1280,220);
+
+if(indoor){
+ctx.fillStyle='white';
+ctx.fillRect(80,90,300,230);
+ctx.fillStyle='#91ddff';
+ctx.fillRect(95,105,270,200);
+ctx.fillStyle='#956d4a';
+ctx.fillRect(950,160,220,340);
+}else{
+circle(1100,110,65,'#ffe24d');
+
+for(let i=0;i<4;i++){
+let x=120+i*330;
+ctx.fillStyle='#85532f';
+ctx.fillRect(x,290,35,230);
+circle(x+17,260,100,'#299b51');
+}
+}
+
+ctx.textAlign='center';
+ctx.font='180px Arial';
+
+ctx.fillText(
+characters[$('character').value],
+640+Math.sin(t)*200,
+420+Math.sin(t*4)*18
+);
+
+ctx.font='85px Arial';
+ctx.fillText('🍎 🍌 🍊',640,535);
+
+ctx.fillStyle='rgba(0,0,0,.75)';
+ctx.fillRect(30,580,1220,115);
+
+ctx.fillStyle='white';
+ctx.font='32px Arial';
+
+const words=$('story').value.trim().split(/\s+/);
+const offset=(Math.floor(t/4)*9)%words.length;
+
+ctx.fillText(
+words.slice(offset,offset+9).join(' '),
+640,645,1160
+);
+}
+
+function animate(now){
+if(!running)return;
+draw((now-start)/1000);
+frame=requestAnimationFrame(animate);
+}
+
+function begin(){
+running=true;
+start=performance.now();
+frame=requestAnimationFrame(animate);
+timer=setTimeout(stop,Number($('duration').value)*1000);
+}
+
+function play(){
+if(recording)return;
+stop();
+begin();
+
+if('speechSynthesis' in window){
+const voice=new SpeechSynthesisUtterance($('story').value);
+voice.lang='en-US';
+voice.rate=0.9;
+speechSynthesis.speak(voice);
+}
+
+$('status').textContent='Playing preview';
+}
+
+function stop(){
+clearTimeout(timer);
+cancelAnimationFrame(frame);
+running=false;
+
+if('speechSynthesis' in window){
+speechSynthesis.cancel();
+}
+
+if(recorder&&recorder.state==='recording'){
+recorder.stop();
+}else if(!recording){
+$('status').textContent='Stopped';
+}
+}
+
+function recordVideo(){
+if(recording)return;
+stop();
+
+if(!canvas.captureStream||!window.MediaRecorder){
+$('status').textContent='Video export not supported in this browser.';
+return;
+}
+
+try{
+stream=canvas.captureStream(30);
+
+const types=['video/mp4','video/webm'];
+const mime=types.find(t=>MediaRecorder.isTypeSupported(t));
+
+recorder=mime?
+new MediaRecorder(stream,{mimeType:mime}):
+new MediaRecorder(stream);
+
+const chunks=[];
+
+recorder.ondataavailable=e=>{
+if(e.data.size)chunks.push(e.data);
+};
+
+recorder.onstop=()=>{
+const type=recorder.mimeType||chunks[0]?.type||'video/webm';
+
+const blob=new Blob(chunks,{type});
+const a=document.createElement('a');
+
+a.href=URL.createObjectURL(blob);
+a.download='kids-cartoon.'+(type.includes('mp4')?'mp4':'webm');
+a.textContent='Download Video';
+
+$('status').textContent='Video ready without narration audio. ';
+$('status').appendChild(a);
+
+stream.getTracks().forEach(t=>t.stop());
+recording=false;
+};
+
+draw();
+recorder.start();
+recording=true;
+begin();
+
+$('status').textContent='Recording video. Keep page open.';
+
+}catch(e){
+if(stream){
+stream.getTracks().forEach(t=>t.stop());
+}
+recording=false;
+$('status').textContent='Export failed: '+e.message;
+}
+}
+
+$('character').onchange=()=>draw();
+$('location').onchange=()=>draw();
+$('story').oninput=()=>draw();
+
+draw();
+</script>
+</body>
+</html>
