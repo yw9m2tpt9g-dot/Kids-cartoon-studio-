@@ -253,12 +253,12 @@ speechSynthesis.cancel();
 
 let u=new SpeechSynthesisUtterance(s.text);
 
-u.lang='en-US';
+  u.lang = document.getElementById('voiceLanguage')?.value || 'en-US';
 
 let n=Object.keys(chars).indexOf(s.who);
 
 let voices=speechSynthesis.getVoices()
-.filter(v=>v.lang.startsWith('en'));
+.filter(v => v.lang.toLowerCase().startsWith(u.lang.slice(0,2).toLowerCase()));
 
 if(voices.length)
 u.voice=voices[n%voices.length];
